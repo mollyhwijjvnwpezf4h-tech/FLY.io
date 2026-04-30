@@ -1,4 +1,5 @@
 const http = require("http");
+const { Readable } = require("stream");
 
 const TARGET_BASE = (process.env.TARGET_DOMAIN || "").replace(/\/$/, "");
 
@@ -37,14 +38,17 @@ const server = http.createServer(async (req, res) => {
       if (STRIP_HEADERS.has(k)) continue;
       if (k.startsWith("x-nf-")) continue;
       if (k.startsWith("x-netlify-")) continue;
+
       if (k === "x-real-ip") {
         clientIp = value;
         continue;
       }
+
       if (k === "x-forwarded-for") {
         if (!clientIp) clientIp = value;
         continue;
       }
+
       headers[k] = value;
     }
 
@@ -56,28 +60,40 @@ const server = http.createServer(async (req, res) => {
     const fetchOptions = {
       method,
       headers,
-      redirect: "manual"
+      redirect: "manual",
     };
 
     if (hasBody) {
       fetchOptions.body = req;
+      fetchOptions.duplex = "half";
     }
 
     const upstream = await fetch(targetUrl, fetchOptions);
 
-    res.writeHead(upstream.status, Object.fromEntries(upstream.headers.entries()));
+    if (!res.headersSent) {
+      res.writeHead(
+        upstream.status,
+        Object.fromEntries(upstream.headers.entries())
+      );
+    }
+
     if (upstream.body) {
-      upstream.body.pipe(res);
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.pipe(res);
     } else {
       res.end();
     }
   } catch (error) {
-    res.writeHead(502, { "Content-Type": "text/plain" });
+    console.error(error);
+    if (!res.headersSent) {
+      res.writeHead(502, { "Content-Type": "text/plain" });
+    }
     res.end("Bad Gateway: Relay Failed");
   }
 });
 
 const PORT = process.env.PORT || 8080;
+
 server.listen(PORT, () => {
   console.log(`Relay server listening on port ${PORT}`);
 });
