@@ -1,0 +1,10 @@
+{
+  "name": "relay-fly",
+  "version": "1.0.0",
+  "description": "HTTP relay for Fly.io",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node relay.js"
+  }
+}
